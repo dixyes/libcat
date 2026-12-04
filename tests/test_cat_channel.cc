@@ -761,3 +761,60 @@ TEST(cat_channel_select, pop_after_closed)
 }
 
 /* }}} channel select test */
+
+namespace {
+
+struct channel_dtor_state_s {
+    cat_channel_t *channel;
+    int calls;
+    cat_bool_t inner_ret;
+    size_t inner_value;
+} channel_dtor_state;
+
+void channel_dtor_pop_again(const cat_data_t *data)
+{
+    (void) data;
+    channel_dtor_state.calls++;
+    channel_dtor_state.inner_ret =
+        cat_channel_pop(channel_dtor_state.channel, &channel_dtor_state.inner_value, 0);
+}
+
+} // namespace
+
+TEST(cat_channel, pop_from_the_dtor_finds_a_drained_channel)
+{
+    cat_channel_t *channel, _channel;
+    size_t data = 7;
+
+    channel = cat_channel_create(&_channel, 1, sizeof(size_t), nullptr);
+    DEFER(cat_channel_cleanup(channel));
+
+    channel_dtor_state = {channel, 0, cat_true, 0};
+    cat_channel_set_dtor(channel, channel_dtor_pop_again);
+
+    ASSERT_TRUE(cat_channel_push(channel, &data, 0));
+    ASSERT_TRUE(cat_channel_pop(channel, nullptr, 0));
+
+    /* the dtor saw the drained channel, so its pop found nothing to read */
+    ASSERT_EQ(channel_dtor_state.calls, 1);
+    ASSERT_FALSE(channel_dtor_state.inner_ret);
+    ASSERT_EQ(cat_channel_get_length(channel), 0);
+}
+
+TEST(cat_channel, pop_from_the_dtor_during_cleanup_finds_a_drained_channel)
+{
+    cat_channel_t *channel, _channel;
+    size_t data = 7;
+
+    channel = cat_channel_create(&_channel, 1, sizeof(size_t), nullptr);
+    channel_dtor_state = {channel, 0, cat_true, 0};
+    cat_channel_set_dtor(channel, channel_dtor_pop_again);
+
+    ASSERT_TRUE(cat_channel_push(channel, &data, 0));
+
+    /* the drain loop runs the dtor while the channel is already closed */
+    cat_channel_cleanup(channel);
+
+    ASSERT_EQ(channel_dtor_state.calls, 1);
+    ASSERT_FALSE(channel_dtor_state.inner_ret);
+}

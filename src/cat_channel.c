@@ -298,13 +298,15 @@ static cat_always_inline void cat_channel_buffered_pop_data(cat_channel_t *chann
 
     bucket = cat_queue_front_data(&channel->u.buffered.storage, cat_channel_bucket_t, node);
     cat_queue_remove(&bucket->node);
+    /* the dtor can enter the channel again, so the removal must be visible to it
+     * before it runs */
+    channel->length--;
     if (data != NULL) {
         memcpy(data, bucket->data, channel->data_size);
     } else if (channel->dtor != NULL) {
         channel->dtor(bucket->data);
     }
     cat_free(bucket);
-    channel->length--;
 }
 
 static cat_always_inline void cat_channel_notify_possible_consumer(cat_channel_t *channel)
@@ -466,11 +468,13 @@ CAT_API void cat_channel_cleanup(cat_channel_t *channel)
         cat_channel_bucket_t *bucket;
         while ((bucket = cat_queue_front_data(storage, cat_channel_bucket_t, node))) {
             cat_queue_remove(&bucket->node);
+            /* the dtor can enter the channel again, so the removal must be visible
+             * to it before it runs */
+            channel->length--;
             if (dtor != NULL) {
                 dtor(bucket->data);
             }
             cat_free(bucket);
-            channel->length--;
         }
     }
 
