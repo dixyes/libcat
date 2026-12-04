@@ -3691,6 +3691,10 @@ static cat_bool_t cat_socket_internal_write_raw(
             goto _out;
         }
     }
+    if (unlikely(error != 0) && request != socket_i->cache.write_request) {
+        /* the submit failed before the callback could own the request */
+        cat_free(request);
+    }
     ret = error == 0;
     if (unlikely(!ret)) {
         if (error == CAT_ECANCELED) {
