@@ -868,6 +868,12 @@ static int cat_select_impl(cat_os_socket_t max_fd, fd_set *readfds, fd_set *writ
         cat_update_last_error(CAT_EINVAL, "Select nfds is invalid");
         return -1;
     }
+    /* the fd_set macros index by descriptor, so a larger count reads and writes
+     * past the caller's sets */
+    if (unlikely(max_fd > (cat_os_socket_t) FD_SETSIZE)) {
+        cat_update_last_error(CAT_EINVAL, "Select nfds exceeds FD_SETSIZE");
+        return -1;
+    }
     /* count nfds */
     for (fd = 0; fd < (int) max_fd; fd++) {
         if (SAFE_FD_ISSET((cat_os_socket_t) fd, readfds) ||

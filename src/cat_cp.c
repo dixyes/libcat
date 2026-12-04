@@ -216,6 +216,12 @@ CAT_API int cat_sys_select(cat_os_socket_t max_fd, fd_set *rfds, fd_set *wfds, f
         cat_set_sys_errno(WSAEINVAL);
         return -1;
     }
+    /* the fd_set macros index by descriptor and the handle arrays hold one entry
+     * per non socket descriptor, so the smaller limit bounds both */
+    if (max_fd > (cat_os_socket_t) CAT_MIN(FD_SETSIZE, MAXIMUM_WAIT_OBJECTS)) {
+        cat_set_sys_errno(WSAEINVAL);
+        return -1;
+    }
 
     if (max_fd == 0) {
         fd_set _rfds;

@@ -1153,3 +1153,15 @@ TEST(cat_poll, udg_io_survives_repeated_interrupts)
 }
 
 #endif /* CAT_OS_WIN */
+
+TEST(cat_poll, select_rejects_max_fd_above_fd_setsize)
+{
+    fd_set rfds;
+    FD_ZERO(&rfds);
+    struct timeval tv = {0, 0};
+
+    /* the fd_set macros index by descriptor, so a larger count would read past
+     * the caller's sets */
+    ASSERT_EQ(cat_select((cat_os_socket_t) (FD_SETSIZE + 64), &rfds, nullptr, nullptr, &tv), -1);
+    ASSERT_EQ(cat_get_last_error_code(), CAT_EINVAL);
+}
