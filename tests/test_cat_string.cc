@@ -130,8 +130,68 @@ TEST(cat_string, hexprint)
 
     out = cat_hex_dump(in, CAT_STRLEN(in));
     ASSERT_NE(nullptr, out);
-    ASSERT_STREQ("0x68 0x65 0x6C 0x6C 0x6F", out);
-    cat_free(out);
+    DEFER(cat_free((void *) out));
+    /* every byte carries its trailing separator, the last one included */
+    ASSERT_STREQ("0x68 0x65 0x6C 0x6C 0x6F ", out);
+    ASSERT_EQ(strlen(out), CAT_STRLEN(in) * 5);
+}
+
+TEST(cat_string, hexprint_single_byte_keeps_the_separator)
+{
+    char *out = cat_hex_dump("A", 1);
+    ASSERT_NE(nullptr, out);
+    DEFER(cat_free((void *) out));
+    ASSERT_STREQ("0x41 ", out);
+    ASSERT_EQ(strlen(out), 5U);
+}
+
+TEST(cat_string, hexprint_rejects_a_length_that_overflows_the_size)
+{
+    /* the guard runs before any read, so the pointer value does not matter */
+    char byte = 0;
+    ASSERT_EQ(cat_hex_dump(&byte, (SIZE_MAX - 1) / 5 + 1), nullptr);
+}
+
+TEST(cat_string, quote_size_stays_an_upper_bound)
+{
+    /* a zero terminated style reads one byte past length */
+    char input[65];
+    memset(input, 'a', sizeof(input));
+    input[64] = '\0';
+
+    for (size_t length : {0U, 1U, 2U, 7U, 64U}) {
+        for (unsigned int style = 0; style < 32; style++) {
+            SCOPED_TRACE(length);
+            SCOPED_TRACE(style);
+
+            size_t size = cat_str_quote_size(length, (cat_str_quote_style_flags_t) style);
+            ASSERT_NE(size, SIZE_MAX);
+
+            char *buffer = (char *) malloc(size);
+            ASSERT_NE(buffer, nullptr);
+            DEFER(free(buffer));
+
+            size_t written = 0;
+            cat_str_quote_ex2(input, length, buffer, &written,
+                (cat_str_quote_style_flags_t) style, nullptr);
+            ASSERT_LE(written, size);
+        }
+    }
+}
+
+TEST(cat_string, quote_size_saturates_at_the_true_overhead)
+{
+    /* the largest fixed part is two quotes, an ellipsis and a comment */
+    size_t edge = (SIZE_MAX - 13) / 4;
+    const auto style = (cat_str_quote_style_flags_t)
+        (CAT_STR_QUOTE_STYLE_FLAG_ELLIPSIS | CAT_STR_QUOTE_STYLE_FLAG_EMIT_COMMENT);
+
+    /* the last length that still fits yields a real size */
+    ASSERT_LT(cat_str_quote_size(edge, style), SIZE_MAX);
+    ASSERT_EQ(cat_str_quote_size(edge, style), SIZE_MAX - 2);
+
+    /* one step further saturates */
+    ASSERT_EQ(cat_str_quote_size(edge + 1, style), SIZE_MAX);
 }
 
 TEST(cat_string, srand_zero_termination)

@@ -134,28 +134,45 @@ CAT_API cat_bool_t cat_str_is_print(const char *str, size_t length)
 
 CAT_API char *cat_hex_dump(const char *data, size_t length)
 {
-    const size_t width = 5;
+    /* the width follows the format, so the format and the stride can not drift */
+    const int width = snprintf(NULL, 0, "0x%02X ", 0);
+    size_t capacity;
     char *escaped;
-    size_t size = width * length;
-    size_t index, escaped_index;
+    size_t index;
     int n;
 
-    escaped = (char *) cat_malloc(size + 1);
+    if (unlikely(width <= 0)) {
+        cat_update_last_error_of_syscall("Snprintf() for escaped string width failed");
+        return NULL;
+    }
+    /* the terminator is part of the capacity, so it counts in the limit too */
+    if (unlikely(length > (SIZE_MAX - 1) / (size_t) width)) {
+        cat_update_last_error(CAT_EINVAL, "Hex dump length is too large");
+        return NULL;
+    }
+    capacity = (size_t) width * length + 1;
+
+    escaped = (char *) cat_malloc(capacity);
 #if CAT_ALLOC_HANDLE_ERRORS
     if (unlikely(escaped == NULL)) {
         cat_update_last_error_of_syscall("Malloc for escaped string failed");
         return NULL;
     }
 #endif
-    for (index = 0, escaped_index = 0; index < length; index++, escaped_index += width) {
-        n = snprintf(escaped + escaped_index, size - escaped_index, "0x%02X ", data[index] & 0xff);
-        if (unlikely(n < 0 || (size_t) n != width)) {
+    for (index = 0; index < length; index++) {
+        size_t offset = index * (size_t) width;
+        size_t remaining = capacity - offset;
+
+        n = snprintf(escaped + offset, remaining, "0x%02X ", data[index] & 0xff);
+        /* snprintf reports the length it wanted, not the length it wrote, so a
+         * full buffer also has to be rejected here */
+        if (unlikely(n < 0 || (size_t) n != (size_t) width || (size_t) n >= remaining)) {
             cat_update_last_error_of_syscall("Snprintf() for escaped string failed");
             cat_free(escaped);
             return NULL;
         }
     }
-    escaped[size] = '\0';
+    escaped[capacity - 1] = '\0';
 
     return escaped;
 }
@@ -223,16 +240,18 @@ CAT_API cat_bool_t cat_str_list_contains_ci(const char *haystack, const char *ne
 
 CAT_API size_t cat_str_quote_size(size_t length, cat_str_quote_style_flags_t style)
 {
-    size_t size;
+    /* the fixed part is computed once, so the limit below and the result can
+     * not disagree about it */
+    size_t overhead =
+        (style & CAT_STR_QUOTE_STYLE_FLAG_OMIT_LEADING_TRAILING_QUOTES ? 1 : 3) +
+        (style & CAT_STR_QUOTE_STYLE_FLAG_ELLIPSIS ? CAT_STRLEN("...") : 0) +
+        (style & CAT_STR_QUOTE_STYLE_FLAG_EMIT_COMMENT
+            ? CAT_STRLEN(" /* ") + CAT_STRLEN(" */") : 0);
 
-    if (unlikely(length > (SIZE_MAX - 10) / 4)) {
+    if (unlikely(length > (SIZE_MAX - overhead) / 4)) {
         return SIZE_MAX;
     }
-    size = (4 * length) +
-        (style & CAT_STR_QUOTE_STYLE_FLAG_OMIT_LEADING_TRAILING_QUOTES ? 1 : 3) +
-        (style & CAT_STR_QUOTE_STYLE_FLAG_ELLIPSIS ? 3 : 0) +
-        (style & CAT_STR_QUOTE_STYLE_FLAG_EMIT_COMMENT ? 7 : 0);
-    return size;
+    return (4 * length) + overhead;
 }
 
 /*
