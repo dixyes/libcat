@@ -370,6 +370,9 @@ CAT_API void cat_coroutine_run_wakeups(void); CAT_INTERNAL
  * open between these calls, so the loop can not report a deadlock. */
 CAT_API void cat_coroutine_park_begin(void); CAT_INTERNAL
 CAT_API void cat_coroutine_park_end(void); CAT_INTERNAL
+/* Drop a wake that is still queued for this coroutine, for a caller that
+ * consumed the wake through its own flag instead of through the queue. */
+CAT_API void cat_coroutine_cancel_wake(cat_coroutine_t *coroutine); CAT_INTERNAL
 CAT_API void cat_coroutine_notify_all(void); CAT_INTERNAL
 
 /* special */

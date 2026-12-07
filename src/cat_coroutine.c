@@ -997,6 +997,20 @@ static cat_always_inline void cat_coroutine_clear_finished_resumer(cat_coroutine
     }
 }
 
+CAT_API void cat_coroutine_cancel_wake(cat_coroutine_t *coroutine)
+{
+    /* the coroutine runs again, so a wake that is still queued for it can only
+     * resume a later park with nothing to report */
+    if (cat_atomic_int32_load(&coroutine->wakeup_state) == CAT_COROUTINE_WAKEUP_STATE_QUEUED) {
+        uv_mutex_lock(&CAT_COROUTINE_G(wakeup_lock));
+        if (cat_atomic_int32_load(&coroutine->wakeup_state) == CAT_COROUTINE_WAKEUP_STATE_QUEUED) {
+            cat_queue_remove(&coroutine->wakeup.wakeup_node);
+            cat_atomic_int32_store(&coroutine->wakeup_state, CAT_COROUTINE_WAKEUP_STATE_IDLE);
+        }
+        uv_mutex_unlock(&CAT_COROUTINE_G(wakeup_lock));
+    }
+}
+
 CAT_API cat_bool_t cat_coroutine_resume(cat_coroutine_t *coroutine, cat_data_t *data, cat_data_t **retval)
 {
     CAT_COROUTINE_SWITCH_PRECHECK(return cat_false);
@@ -1005,6 +1019,8 @@ CAT_API cat_bool_t cat_coroutine_resume(cat_coroutine_t *coroutine, cat_data_t *
     }
 
     CAT_COROUTINE_SWITCH_LOG(resume, coroutine);
+
+    cat_coroutine_cancel_wake(coroutine);
 
     /* 1. common resume flow:
     * +------+  +------+       +------+

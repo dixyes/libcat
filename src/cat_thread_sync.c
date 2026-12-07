@@ -219,6 +219,12 @@ static cat_bool_t cat_thread_wait_suspend(struct cat_thread_wait_park_s *park, c
 {
     cat_bool_t woken;
 
+    /* A node that is still queued belongs to an earlier park of this coroutine:
+     * a waker of this park marks the flag before it queues, so the check below
+     * sees that mark. Left alone, the node would resume this park with nothing
+     * to report */
+    cat_coroutine_cancel_wake(cat_coroutine_get_current());
+
     /* a waker can take the waiter before this call, and yielding afterwards
      * would wait for a wakeup that already happened */
     if (cat_atomic_bool_load(&park->waiter.woken)) {
