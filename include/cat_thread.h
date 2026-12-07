@@ -86,6 +86,8 @@ struct cat_thread_s {
     /* 4 byte */
     cat_atomic_uint32_t state;
     cat_thread_create_flags_t create_flags;
+    /* callers inside cat_thread_join, the last one releases the wait queue */
+    cat_atomic_int32_t joiners;
     /* at most CAT_THREAD_NAME_MAX bytes plus the terminator, kept last */
     char name[CAT_THREAD_NAME_MAX + 1];
 };

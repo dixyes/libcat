@@ -1462,5 +1462,46 @@ TEST(cat_thread, two_joiners_claim_the_thread_once)
     }
 }
 
+/* Two operating system threads join the same thread at once. The loser may be
+ * on its way into the wait queue while the winner finishes, so the queue is
+ * released by the last caller rather than by the winner. */
+TEST(cat_thread, two_threads_join_one_thread_at_once)
+{
+    for (int round = 0; round < 200; round++) {
+        cat_thread_t *thread = (cat_thread_t *) cat_malloc(sizeof(*thread));
+        ASSERT_NE(thread, nullptr);
+        ASSERT_TRUE(cat_thread_create(thread, [](void *) {
+            cat_sys_usleep(1000);
+        }, nullptr));
+
+        cat_bool_t first = cat_false;
+        cat_bool_t second = cat_false;
+        struct plain_join_s {
+            cat_thread_t *thread;
+            cat_bool_t *result;
+        } args[2] = {{thread, &first}, {thread, &second}};
+
+        uv_thread_t ids[2];
+        for (int index = 0; index < 2; index++) {
+            ASSERT_EQ(uv_thread_create(&ids[index], [](void *data) {
+                auto *arg = static_cast<plain_join_s *>(data);
+                if (!cat_runtime_init_all() || !cat_run(CAT_RUN_EASY)) {
+                    return;
+                }
+                *arg->result = cat_thread_join(arg->thread, TEST_IO_TIMEOUT);
+                (void) cat_stop();
+                (void) cat_runtime_shutdown_all();
+                (void) cat_runtime_close_all();
+            }, &args[index]), 0);
+        }
+        for (int index = 0; index < 2; index++) {
+            ASSERT_EQ(uv_thread_join(&ids[index]), 0);
+        }
+
+        ASSERT_NE(first, second) << "round " << round;
+        cat_free(thread);
+    }
+}
+
 #endif /* CAT_THREAD_SAFE */
 
