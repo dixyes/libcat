@@ -395,6 +395,7 @@ CAT_API cat_bool_t cat_coroutine_runtime_init(void)
 
     /* scheduler */
     CAT_COROUTINE_G(scheduler) = NULL;
+    CAT_COROUTINE_G(scheduler_closing) = cat_false;
     cat_queue_init(&CAT_COROUTINE_G(waiters));
     CAT_COROUTINE_G(waiter_count) = 0;
 
@@ -1232,9 +1233,9 @@ static cat_data_t *cat_coroutine_scheduler_function(cat_data_t *data)
 
     cat_coroutine_yield(NULL, NULL);
 
-    /* a finished resumer is cleared, and it can not have been scheduling */
-    while (coroutine->from == NULL ||
-           !(coroutine->from->flags & CAT_COROUTINE_FLAG_SCHEDULING)) {
+    /* the close request is a flag of its own, because the coroutine that made
+     * it can finish and be released before the scheduler reads it */
+    while (!CAT_COROUTINE_G(scheduler_closing)) {
 
         scheduler.schedule();
 
@@ -1306,7 +1307,9 @@ CAT_API cat_coroutine_t *cat_coroutine_scheduler_close(void)
         }
     }
 
+    CAT_COROUTINE_G(scheduler_closing) = cat_true;
     cat_coroutine_schedule(coroutine, COROUTINE, "Close scheduler");
+    CAT_COROUTINE_G(scheduler_closing) = cat_false;
 
     CAT_ASSERT(CAT_COROUTINE_G(scheduler) == NULL);
 

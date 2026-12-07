@@ -894,3 +894,23 @@ TEST(cat_coroutine, wait_all_with_a_zero_timeout_reports_the_state)
     ASSERT_TRUE(finished);
     ASSERT_TRUE(cat_coroutine_wait_all_ex(0));
 }
+
+#if GTEST_HAS_DEATH_TEST
+/* A child that waits for all while the main coroutine stops the runtime must
+ * not deadlock the scheduler. */
+TEST(cat_coroutine, stopping_with_a_child_that_waits_all)
+{
+    ASSERT_EXIT({
+        alarm(10);
+        cat_coroutine_run(nullptr, [](cat_data_t *) -> cat_data_t * {
+            cat_time_msleep(10);
+            (void) cat_coroutine_wait_all();
+            return nullptr;
+        }, nullptr);
+        if (!cat_stop()) {
+            std::exit(2);
+        }
+        std::exit(0);
+    }, testing::ExitedWithCode(0), "");
+}
+#endif

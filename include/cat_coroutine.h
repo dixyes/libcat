@@ -229,6 +229,9 @@ CAT_GLOBALS_STRUCT_BEGIN(cat_coroutine) {
     int parked;
     /* scheduler */
     cat_coroutine_t *scheduler;
+    /* set while the scheduler is asked to return, which outlives the fields of
+     * the coroutine that asked */
+    cat_bool_t scheduler_closing;
     cat_queue_t waiters;
     cat_coroutine_count_t waiter_count;
     /* functions */
