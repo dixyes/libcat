@@ -517,9 +517,8 @@ CAT_API void cat_ssl_context_set_verify_depth(cat_ssl_context_t *context, int de
 static int cat_ssl_check_peer_identity(cat_ssl_t *ssl, X509 *cert, X509_STORE_CTX *ctx);
 
 #ifdef CAT_OS_WIN
-static int cat_ssl_win_cert_verify_callback(X509_STORE_CTX *x509_store_ctx, void *data) /* {{{ */
+static int cat_ssl_win_cert_verify(X509_STORE_CTX *x509_store_ctx, cat_ssl_t *ssl) /* {{{ */
 {
-    (void) data;
     PCCERT_CONTEXT cert_ctx = NULL;
     PCCERT_CHAIN_CONTEXT cert_chain_ctx = NULL;
 #if CAT_SSL_VERSION_NUMBER < 0x10100000L
@@ -528,7 +527,6 @@ static int cat_ssl_win_cert_verify_callback(X509_STORE_CTX *x509_store_ctx, void
     X509 *cert = X509_STORE_CTX_get0_cert(x509_store_ctx);
 #endif
     cat_ssl_connection_t *connection = X509_STORE_CTX_get_ex_data(x509_store_ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
-    cat_ssl_t *ssl = cat_ssl_get_from_connection(connection);
     cat_bool_t is_self_signed = 0;
 
     CAT_LOG_DEBUG(SSL, "SSL_cert_verify_callback(%p)", ssl);
@@ -546,7 +544,7 @@ static int cat_ssl_win_cert_verify_callback(X509_STORE_CTX *x509_store_ctx, void
             }
 
             cat_update_last_error(CAT_ECERT, "Error encoding X509 certificate: %d: %s", err_code, ERR_error_string(err_code, err_buf));
-            X509_STORE_CTX_set_error(x509_store_ctx, SSL_R_CERTIFICATE_VERIFY_FAILED);
+            X509_STORE_CTX_set_error(x509_store_ctx, X509_V_ERR_UNSPECIFIED);
             return cat_false;
         }
 
@@ -555,7 +553,7 @@ static int cat_ssl_win_cert_verify_callback(X509_STORE_CTX *x509_store_ctx, void
 
         if (cert_ctx == NULL) {
             cat_update_last_error_of_syscall("Error creating certificate context");
-            X509_STORE_CTX_set_error(x509_store_ctx, SSL_R_CERTIFICATE_VERIFY_FAILED);
+            X509_STORE_CTX_set_error(x509_store_ctx, X509_V_ERR_UNSPECIFIED);
             return cat_false;
         }
     }
@@ -579,7 +577,7 @@ static int cat_ssl_win_cert_verify_callback(X509_STORE_CTX *x509_store_ctx, void
         if (!CertGetCertificateChain(NULL, cert_ctx, NULL, NULL, &chain_params, chain_flags, NULL, &cert_chain_ctx)) {
             cat_update_last_error_of_syscall("Error getting certificate chain");
             CertFreeCertificateContext(cert_ctx);
-            X509_STORE_CTX_set_error(x509_store_ctx, SSL_R_CERTIFICATE_VERIFY_FAILED);
+            X509_STORE_CTX_set_error(x509_store_ctx, X509_V_ERR_UNSPECIFIED);
             return cat_false;
         }
 
@@ -628,7 +626,7 @@ static int cat_ssl_win_cert_verify_callback(X509_STORE_CTX *x509_store_ctx, void
 
         if (!verify_result) {
             cat_update_last_error_of_syscall("Error verifying certificate chain policy");
-            X509_STORE_CTX_set_error(x509_store_ctx, SSL_R_CERTIFICATE_VERIFY_FAILED);
+            X509_STORE_CTX_set_error(x509_store_ctx, X509_V_ERR_UNSPECIFIED);
             return cat_false;
         }
 
@@ -652,6 +650,33 @@ static int cat_ssl_win_cert_verify_callback(X509_STORE_CTX *x509_store_ctx, void
     }
 
     return cat_true;
+}
+
+static int cat_ssl_win_cert_verify_callback(X509_STORE_CTX *x509_store_ctx, void *data)
+{
+    cat_ssl_connection_t *connection;
+    cat_ssl_t *ssl;
+    int ret;
+
+    (void) data;
+
+    connection = X509_STORE_CTX_get_ex_data(x509_store_ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
+    ssl = cat_ssl_get_from_connection(connection);
+
+    ret = cat_ssl_win_cert_verify(x509_store_ctx, ssl);
+
+    if (!ret) {
+        /* a rejected handshake must still expose the received leaf to the
+         * diagnostic callbacks */
+        if (ssl->failed_peer_certificate == NULL) {
+            X509 *peer = X509_STORE_CTX_get0_cert(x509_store_ctx);
+            if (peer != NULL) {
+                ssl->failed_peer_certificate = X509_dup(peer);
+            }
+        }
+    }
+
+    return ret;
 }
 
 CAT_API void cat_ssl_context_configure_cert_verify_callback(cat_ssl_context_t *context)
