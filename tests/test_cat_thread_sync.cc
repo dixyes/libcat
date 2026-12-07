@@ -2040,4 +2040,26 @@ TEST(cat_thread_sync, cond_wait_survives_a_signal_that_arrives_before_the_suspen
     ASSERT_TRUE(cat_mutex_unlock(&mutex));
 }
 
+/* Another coroutine of the same thread must not release a lock it does not hold. */
+TEST(cat_thread_sync, a_release_by_another_coroutine_is_refused)
+{
+    cat_mutex_t m;
+    ASSERT_TRUE(cat_mutex_init(&m));
+    ASSERT_TRUE(cat_mutex_lock(&m, TEST_IO_TIMEOUT));
+
+    cat_bool_t released = cat_true;
+    cat_errno_t error = 0;
+    co([&] {
+        released = cat_mutex_unlock(&m);
+        error = cat_get_last_error_code();
+    });
+    ASSERT_FALSE(released) << "the second coroutine released a lock it did not hold";
+    ASSERT_EQ(error, CAT_EMISUSE);
+
+    /* the holder still owns it */
+    ASSERT_TRUE(cat_mutex_unlock(&m));
+    ASSERT_TRUE(cat_mutex_destroy(&m));
+}
+
 #endif /* CAT_THREAD_SAFE */
+
