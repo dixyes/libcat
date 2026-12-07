@@ -182,3 +182,15 @@ TEST(cat_async, reject_cleanup_while_waiting)
     ASSERT_TRUE(wg());
     ASSERT_TRUE(completed);
 }
+
+/* The handle may still be closing when the caller asks again, so a second close
+ * is a no-op rather than a second uv_close. */
+TEST(cat_async, closing_twice_is_a_no_op)
+{
+    cat_async_t *async = cat_async_create(nullptr);
+    ASSERT_NE(async, nullptr);
+
+    ASSERT_TRUE(cat_async_close(async, nullptr));
+    /* the loop has not run yet, so the handle is closing but still alive */
+    ASSERT_TRUE(cat_async_close(async, nullptr));
+}
