@@ -1,0 +1,141 @@
+name: s390x tests
+
+# Self-hosted s390x runner only executes trusted events (never unreviewed fork PRs).
+on:
+  push:
+    branches:
+      - ci
+      - develop
+    tags:
+      - 'v*'
+    paths-ignore:
+      - '**.md'
+  schedule:
+    # Run daily at 01:30 UTC (staggered from swow s390x nightly).
+    - cron: '30 1 * * *'
+  workflow_dispatch:
+
+env:
+  CAT_SHOW_LAST_ERROR: 1
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  s390x-tests:
+    name: Test on s390x ${{ matrix.build-type }} thread-safe=${{ matrix.thread-safe }} sanitizer=${{ matrix.sanitizer }}
+    runs-on: [self-hosted, linux, s390x]
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          - build-type: Debug
+            thread-safe: THREAD_LOCAL
+            sanitizer: ASAN
+          - build-type: Release
+            thread-safe: "OFF"
+            sanitizer: NONE
+      max-parallel: 1
+      fail-fast: false
+
+    steps:
+      - name: Checkout libcat sources
+        uses: actions/checkout@v4
+        with:
+          path: libcat
+          persist-credentials: false
+
+      - name: Start local PostgreSQL server
+        shell: bash
+        run: |
+          pg_bin="$(echo /usr/lib/postgresql/*/bin)"
+          pg_data="$RUNNER_TEMP/pgsqldata"
+          rm -rf "$pg_data"
+          "$pg_bin/initdb" --locale=C -E UTF-8 -U postgres "$pg_data"
+          "$pg_bin/pg_ctl" -D "$pg_data" -o "-k $RUNNER_TEMP" -l "$RUNNER_TEMP/postgres.log" start
+
+      - name: Start local HTTP and HTTPS fixtures
+        shell: bash
+        working-directory: libcat
+        run: |
+          fixture_dir="$RUNNER_TEMP/libcat-fixtures"
+          python3 -m venv "$fixture_dir/.venv"
+          source "$fixture_dir/.venv/bin/activate"
+          python .github/ci-fixtures.py "$fixture_dir" > "$fixture_dir/server.log" 2>&1 < /dev/null &
+          fixture_pid=$!
+          deadline=$((SECONDS + 30))
+          until [ -s "$fixture_dir/ready.json" ]; do
+            if ! kill -0 "$fixture_pid" 2>/dev/null || [ "$SECONDS" -ge "$deadline" ]; then
+              cat "$fixture_dir/server.log"
+              cat "$fixture_dir/certificate.log" || :
+              exit 1
+            fi
+            sleep 0.1
+          done
+
+      - name: Build libcat and run tests
+        shell: bash
+        working-directory: libcat
+        run: |
+          # Use GCC 14 on s390x: GCC 13 hits a COMDAT .LASANPC linker bug with C++ + ASan.
+          cmake_options=(
+            -G Ninja
+            -DCMAKE_C_COMPILER=gcc-14
+            -DCMAKE_CXX_COMPILER=g++-14
+            -DCMAKE_BUILD_TYPE=${{ matrix.build-type }}
+            -DCMAKE_C_FLAGS="-Werror"
+          )
+          if [ "${{ matrix.thread-safe }}" != "OFF" ]; then
+            cmake_options+=(-DLIBCAT_USE_${{ matrix.thread-safe }}=ON)
+          fi
+          if [ "${{ matrix.sanitizer }}" = "ASAN" ]; then
+            cmake_options+=(-DLIBCAT_ENABLE_ASAN=ON)
+          fi
+          export TEST_CAT_POSTGRESQL="true"
+          echo "::group::Configure libcat"
+          cmake -S . -B build "${cmake_options[@]}"
+          echo "::endgroup::"
+          echo "::group::Build libcat"
+          cmake --build build -j"$(nproc)" --target cat_tests
+          echo "::endgroup::"
+          echo "::group::Test libcat"
+          exit_status=0
+          export ASAN_OPTIONS=log_path=asan.log
+          cd build
+          SSL_CERT_FILE="$LIBCAT_TEST_CERT_FILE" ./cat_tests --gtest_color=yes || exit_status=$?
+          if [ "${{ matrix.build-type }}" = "Debug" ]; then
+            SSL_CERT_FILE="$LIBCAT_TEST_CERT_FILE" CAT_DEBUG=3 ./cat_tests --gtest_color=yes > test-debug.log 2>&1 || exit_status=$?
+            tail -n 40 test-debug.log
+          fi
+          echo "Sanitizer log:"
+          cat asan.log* || :
+          echo "::endgroup::"
+          if [ "$exit_status" -ne 0 ]; then
+            echo "::error::Test failed"
+            exit $exit_status
+          fi
+
+      - name: Test terminal and log environment configurations
+        if: matrix.build-type == 'Debug'
+        working-directory: libcat/build
+        shell: bash
+        run: |
+          python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(["./cat_tests", "--gtest_filter=cat_socket.tty_*:cat_socket.dump_all_and_close_all"])))'
+          for format in time unix datetime; do
+            CAT_DEBUG=1 CAT_LOG_DEBUG_OUTPUT=stderr CAT_LOG_TIMESTAMPS_FORMAT="$format" \
+              CAT_LOG_SHOW_TIMESTAMPS=3 CAT_LOG_SHOW_SOURCE_POSITION=true CAT_LOG_MODULE_NAME_FILTER=TEST \
+              ./cat_tests --gtest_filter=cat_log.runtime_configuration_matches_environment
+          done
+          CAT_LOG_DEBUG_OUTPUT=stdout CAT_LOG_SHOW_TIMESTAMPS_AS_RELATIVE=true \
+            ./cat_tests --gtest_filter=cat_log.runtime_configuration_matches_environment
+
+      - name: Save debug test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs-s390x-${{ matrix.build-type }}-${{ matrix.thread-safe }}-${{ matrix.sanitizer }}
+          path: |
+            libcat/build/test-debug.log
+            libcat/build/asan.log*
+          if-no-files-found: ignore
