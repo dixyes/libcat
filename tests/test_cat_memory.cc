@@ -305,18 +305,26 @@ TEST(cat_memory, bit_pos)
 
 TEST(cat_memory, hton64)
 {
-    uint64_t num;
+    uint64_t num = cat_hton64(1024);
+    const uint8_t *bytes = reinterpret_cast<const uint8_t *>(&num);
+    const uint8_t expected_bytes[8] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00 };
 
-    num = cat_hton64(1024);
+    ASSERT_EQ(memcmp(bytes, expected_bytes, sizeof(expected_bytes)), 0);
+#ifdef CAT_BIG_ENDIAN
+    ASSERT_EQ(1024ULL, num);
+#else
     ASSERT_EQ(1125899906842624ULL, num);
+#endif
 }
 
 TEST(cat_memory, ntoh64)
 {
-    uint64_t num;
+    const uint8_t network_bytes[8] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00 };
+    uint64_t network = 0;
 
-    num = cat_ntoh64(1125899906842624);
-    ASSERT_EQ(1024, num);
+    memcpy(&network, network_bytes, sizeof(network));
+    ASSERT_EQ(1024ULL, cat_ntoh64(network));
+    ASSERT_EQ(UINT64_C(0x0102030405060708), cat_ntoh64(cat_hton64(UINT64_C(0x0102030405060708))));
 }
 
 #ifdef CAT_USE_DYNAMIC_ALLOCATOR

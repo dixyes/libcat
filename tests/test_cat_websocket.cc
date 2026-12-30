@@ -134,6 +134,9 @@ TEST(cat_websocket, header_payload_lengths)
             ASSERT_EQ(header.mask, mask);
             ASSERT_EQ(header.opcode, CAT_WEBSOCKET_OPCODE_BINARY);
             ASSERT_EQ(header.fin, 1);
+            const auto *wire = reinterpret_cast<const uint8_t *>(&header);
+            ASSERT_EQ(wire[0], static_cast<uint8_t>((1u << 7) | CAT_WEBSOCKET_OPCODE_BINARY));
+            ASSERT_EQ(wire[1], static_cast<uint8_t>(((mask ? 1u : 0u) << 7) | c.encoded_length));
             for (size_t i = 0; i < c.extension_size; i++) {
                 ASSERT_EQ(header.extended_payload_length[i],
                     (c.length >> (8 * (c.extension_size - i - 1))) & 0xff);
