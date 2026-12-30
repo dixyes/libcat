@@ -303,6 +303,7 @@ jobs:
           files: coverage.xml
           disable_search: true
           use_oidc: true
+          flags: ${{ runner.os }}-${{ runner.arch }}-${{ matrix.os }}-${{ matrix.build-type }}-${{ matrix.thread-safe }}
           fail_ci_if_error: true
 
       - name: Save coverage report
@@ -322,10 +323,9 @@ jobs:
       id-token: write
     strategy:
       matrix:
-        # should use latest, strange that gh still use 18.04 for libcat/libcat
         thread-safe: [ "OFF", "THREAD_KEY", "THREAD_LOCAL" ]
         sanitizer: [ "ASAN", "TSAN" ]
-        os: [ "ubuntu-latest", "macos-latest", "ubuntu-24.04" ]
+        os: [ "ubuntu-latest", "ubuntu-24.04-arm", "macos-latest" ]
         # os: [ "ubuntu-latest"]
         # os: [ "macos-latest"]
       max-parallel: 6
@@ -517,13 +517,14 @@ jobs:
           files: coverage.info
           disable_search: true
           use_oidc: true
+          flags: ${{ runner.os }}-${{ runner.arch }}-${{ matrix.thread-safe }}-${{ matrix.sanitizer }}
           fail_ci_if_error: true
 
       - name: Save coverage report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: coverage-${{ matrix.os }}-${{ matrix.thread-safe }}
+          name: coverage-${{ matrix.os }}-${{ matrix.thread-safe }}-${{ matrix.sanitizer }}
           path: libcat/coverage.info
           if-no-files-found: ignore
 

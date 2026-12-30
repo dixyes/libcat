@@ -6,3 +6,7 @@ coverage:
     project:
       default:
         threshold: 0.1%
+flag_management:
+  default_rules:
+    # Keep per-job arch/sanitizer coverage flags across partial or cancelled runs.
+    carryforward: true
