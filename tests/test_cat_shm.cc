@@ -25,6 +25,7 @@
 #ifndef CAT_OS_WIN
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -456,6 +457,19 @@ TEST(cat_shm, a_create_that_cannot_map_removes_its_name)
 {
     /* the suffix stays short, because macOS rejects a name over 30 characters */
     std::string name = shm_test_name("nomap");
+    /* Architectures with a full 64-bit user address space (such as s390x) can
+     * map 1 PiB unless RLIMIT_AS bounds virtual address space below it. */
+    struct rlimit saved_as = {};
+    bool capped_as = false;
+    if (getrlimit(RLIMIT_AS, &saved_as) == 0) {
+        const rlim_t cap = (rlim_t) 1 << 49;
+        if (saved_as.rlim_cur == RLIM_INFINITY || saved_as.rlim_cur > cap) {
+            struct rlimit next_as = saved_as;
+            next_as.rlim_cur = cap;
+            capped_as = (setrlimit(RLIMIT_AS, &next_as) == 0);
+        }
+    }
+    DEFER(if (capped_as) { (void) setrlimit(RLIMIT_AS, &saved_as); });
 
     ASSERT_EQ(cat_shm_create_named(name.c_str(), (size_t) 1 << 50), nullptr);
     ASSERT_EQ(cat_shm_attach_named(name.c_str()), nullptr);
@@ -474,9 +488,22 @@ TEST(cat_shm, an_attach_reports_an_object_that_does_not_fit)
     if (ftruncate(fd, (off_t) 1 << 50) != 0) {
         /* the filesystem refuses an object this large, so the attach below can
          * not be exercised */
+        close(fd);
         GTEST_SKIP();
     }
     close(fd);
+
+    struct rlimit saved_as = {};
+    bool capped_as = false;
+    if (getrlimit(RLIMIT_AS, &saved_as) == 0) {
+        const rlim_t cap = (rlim_t) 1 << 49;
+        if (saved_as.rlim_cur == RLIM_INFINITY || saved_as.rlim_cur > cap) {
+            struct rlimit next_as = saved_as;
+            next_as.rlim_cur = cap;
+            capped_as = (setrlimit(RLIMIT_AS, &next_as) == 0);
+        }
+    }
+    DEFER(if (capped_as) { (void) setrlimit(RLIMIT_AS, &saved_as); });
 
     ASSERT_EQ(cat_shm_attach_named(name.c_str()), nullptr);
 #ifdef CAT_OS_LINUX
