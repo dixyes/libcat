@@ -41,7 +41,7 @@ jobs:
 
     steps:
       - name: Checkout libcat sources
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: libcat
           persist-credentials: false
@@ -132,7 +132,7 @@ jobs:
 
       - name: Save debug test logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-logs-s390x-${{ matrix.build-type }}-${{ matrix.thread-safe }}-${{ matrix.sanitizer }}
           path: |
