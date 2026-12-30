@@ -218,6 +218,9 @@ else()
         check_add_cflags(-Wno-enum-enum-conversion cat_cflags HAVE_CAT_LINT_NO_ENUM_ENUM_CONVERSION)
         # Keep libuv's original constant-array declarations under newer Clang.
         check_add_cflags(-Wno-gnu-folding-constant uv_cflags HAVE_UV_LINT_NO_GNU_FOLDING_CONSTANT)
+    elseif(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        # GCC 14+ -O3 triggers a false-positive -Wstringop-overflow in upstream libuv inet_pton6().
+        check_add_cflags(-Wno-stringop-overflow uv_cflags HAVE_UV_LINT_NO_STRINGOP_OVERFLOW)
     endif()
     # The dependency callbacks leave parameters unused on purpose; keep -Wextra
     # usable for these targets without reporting that warning.
